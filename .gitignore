@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+public/banks.local.json
 报价计算器_离线浏览器版/
 报价计算器_离线浏览器版.zip
 

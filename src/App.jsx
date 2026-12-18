@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import ExcelJS from 'exceljs'
 import { saveAs } from 'file-saver'
 import { jsPDF } from 'jspdf'
@@ -473,8 +473,6 @@ const defaultFees = {
   insuranceWaived: false,
 }
 
-const fixedExchangeRate = '6.5'
-
 const roundCurrency = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100
 
 const money = (value) =>
@@ -506,7 +504,7 @@ function toUsd(value, currency, exchangeRate) {
 }
 
 function roundedRmbToUsd(value, exchangeRate) {
-  return Math.round(num(value) / Math.max(num(exchangeRate), 0.0001))
+  return num(value) / Math.max(num(exchangeRate), 0.0001)
 }
 
 function roundTwo(value) {
@@ -1439,6 +1437,7 @@ async function exportPdf(kind, payload) {
     bankLine('Beneficiary bank:', companyProfile.bank.bankName || '')
     bankLine('SWIFT Code:', companyProfile.bank.swift || '')
     bankLine('Bank Address:', companyProfile.bank.bankAddress || '')
+    if (companyProfile.bank.correspondent) bankLine('Correspondent bank:', companyProfile.bank.correspondent)
     bankEndY = cursorY
   }
 
@@ -1499,13 +1498,85 @@ function CurrencyInput({ label, value, currency, onValueChange, onCurrencyChange
   )
 }
 
+const bankStorageKey = 'jdq-bank-accounts-v1'
+const initialBanks = [
+  { id: 'default', label: '默认账户（请填写）', ...companyProfiles.guangdong.bank },
+]
+
+function loadBanks() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(bankStorageKey) || 'null')
+    return Array.isArray(saved) && saved.length ? saved : initialBanks
+  } catch { return initialBanks }
+}
+
+function FreightCalculator() {
+  const [inputs, setInputs] = useState({ goods: '', local: '', freight: '', weight: '', rate: '6.5', insuranceRate: '0.003', insuredFactor: '1.1', insuranceMode: 'auto', markup: '0', discount: '0' })
+  const set = (key, value) => setInputs((current) => ({ ...current, [key]: value }))
+  const rate = Number(inputs.rate)
+  const valid = Number.isFinite(rate) && rate > 0
+  const markup = Number(inputs.markup)
+  const validMarkup = Number.isFinite(markup) && markup >= 0 && inputs.markup !== ''
+  const goods = valid && validMarkup ? num(inputs.goods) / rate * (1 + markup / 100) : 0
+  const fob = valid ? goods + num(inputs.local) / rate : 0
+  const cfr = fob + num(inputs.freight)
+  const free = inputs.insuranceMode === 'free' || (inputs.insuranceMode === 'auto' && goods > 0 && goods <= 100000)
+  const insurance = free ? 0 : cfr * num(inputs.insuredFactor) * num(inputs.insuranceRate)
+  const discount = Number(inputs.discount)
+  const validDiscount = Number.isFinite(discount) && discount >= 0 && discount <= 100 && inputs.discount !== ''
+  const negotiatedGoods = goods * (1 - discount / 100)
+  const negotiatedFob = negotiatedGoods + (valid ? num(inputs.local) / rate : 0)
+  const negotiatedCfr = negotiatedFob + num(inputs.freight)
+  const negotiatedFree = inputs.insuranceMode === 'free' || (inputs.insuranceMode === 'auto' && negotiatedGoods > 0 && negotiatedGoods <= 100000)
+  const negotiatedInsurance = negotiatedFree ? 0 : negotiatedCfr * num(inputs.insuredFactor) * num(inputs.insuranceRate)
+  const weight = Number(inputs.weight)
+  const priceDetails = (amount) => weight > 0 ? `${money(amount / weight)} / kg，${money(amount * 1000 / weight)} / 吨` : '填写总重量后显示单价'
+  return (
+    <section className="panel freight-calculator">
+      <div className="panel-title"><h2>独立运价计算</h2><span>FOB / CFR / CIF</span></div>
+      <p>只计算价格，无需生成单据。货值及本地费用以人民币计，国际运费以美元计；预留比例和让价比例只作用于货值。</p>
+      <div className="freight-inputs">
+        <Input label="货值（人民币）" type="number" step="0.01" value={inputs.goods} onChange={(v) => set('goods', v)} />
+        <Input label="出口前本地费用（人民币）" type="number" step="0.01" value={inputs.local} onChange={(v) => set('local', v)} />
+        <Input label="国际运费（美元）" type="number" step="0.01" value={inputs.freight} onChange={(v) => set('freight', v)} />
+        <Input label="货物总重量（公斤）" type="number" step="0.01" value={inputs.weight} onChange={(v) => set('weight', v)} />
+        <Input label="汇率：1 USD = RMB" type="number" step="0.0001" value={inputs.rate} onChange={(v) => set('rate', v)} />
+        <label className="field"><span>保险方式</span><select value={inputs.insuranceMode} onChange={(e) => set('insuranceMode', e.target.value)}><option value="auto">货值不超过 10 万美元自动赠送</option><option value="free">货代已确认赠送</option><option value="paid">按费率计算</option></select></label>
+        <Input label="保险费率（0.003 = 0.3%）" type="number" step="0.0001" value={inputs.insuranceRate} onChange={(v) => set('insuranceRate', v)} />
+        <Input label="投保加成倍数（1.1 = 110%）" type="number" step="0.01" value={inputs.insuredFactor} onChange={(v) => set('insuredFactor', v)} />
+        <Input label="货值加价预留议价空间（%）" type="number" step="0.01" value={inputs.markup} onChange={(v) => set('markup', v)} />
+        <Input label="货值让价比例（%）" type="number" step="0.01" value={inputs.discount} onChange={(v) => set('discount', v)} />
+      </div>
+      {!valid ? <p>请填写大于零的汇率。</p> : !validMarkup ? <p>预留比例请填写不小于零的数字。</p> : <p><strong>对外报价 FOB：{money(fob)}　 CFR：{money(cfr)}　 CIF：{money(cfr + insurance)}</strong><br />报价货值：{money(goods)}；保险费：{money(insurance)}{free ? '（按赠险计算）' : ''}</p>}
+      {valid && validMarkup && (validDiscount ? <p><strong>议价后 FOB：{money(negotiatedFob)}　 CFR：{money(negotiatedCfr)}　 CIF：{money(negotiatedCfr + negotiatedInsurance)}</strong><br />让价仅作用于货值：减少 {money(goods - negotiatedGoods)}；议价后保险费 {money(negotiatedInsurance)}{negotiatedFree ? '（按赠险计算）' : ''}。</p> : <p>让价比例请填写 0 至 100。</p>)}
+      {valid && validMarkup && <div className="freight-unit-prices" aria-label="每公斤和每吨报价">
+        <p><strong>对外单价</strong><br />FOB：{priceDetails(fob)}<br />CFR：{priceDetails(cfr)}<br />CIF：{priceDetails(cfr + insurance)}</p>
+        {validDiscount && <p><strong>议价后单价</strong><br />FOB：{priceDetails(negotiatedFob)}<br />CFR：{priceDetails(negotiatedCfr)}<br />CIF：{priceDetails(negotiatedCfr + negotiatedInsurance)}</p>}
+      </div>}
+    </section>
+  )
+}
+
 function App() {
   const [customer, setCustomer] = useState(defaultCustomer)
-  const [doc, setDoc] = useState(defaultDoc)
+  const [doc, setDoc] = useState(() => ({ ...defaultDoc, bank: { ...loadBanks()[0] } }))
   const [fees, setFees] = useState(defaultFees)
   const [items, setItems] = useState([blankItem()])
   const [status, setStatus] = useState('准备生成单据')
   const [generatedNos, setGeneratedNos] = useState(readGeneratedNos)
+  const [banks, setBanks] = useState(loadBanks)
+  const [bankId, setBankId] = useState(() => loadBanks()[0].id)
+  useEffect(() => {
+    if (localStorage.getItem(bankStorageKey)) return
+    let active = true
+    fetch(publicAsset('banks.local.json')).then((response) => response.ok ? response.json() : null).then((localBanks) => {
+      if (!active || !Array.isArray(localBanks) || !localBanks.length || localStorage.getItem(bankStorageKey)) return
+      setBanks(localBanks)
+      setBankId(localBanks[0].id)
+      setDoc((current) => ({ ...current, bank: { ...localBanks[0] } }))
+    }).catch(() => {})
+    return () => { active = false }
+  }, [])
   const piFileInputRef = useRef(null)
 
   const activeRule = termRules[fees.incoterm]
@@ -1582,13 +1653,23 @@ function App() {
   const updateDoc = (key, value) => setDoc((current) => ({ ...current, [key]: value }))
   const updateBank = (key, value) =>
     setDoc((current) => ({ ...current, bank: { ...(current.bank || {}), [key]: value } }))
+  const chooseBank = (id) => {
+    const bank = banks.find((entry) => entry.id === id)
+    if (bank) { setBankId(id); setDoc((current) => ({ ...current, bank: { ...bank } })) }
+  }
+  const saveBank = () => {
+    const label = activePaymentBank.label || activePaymentBank.bankName || '未命名账户'
+    const bank = { ...activePaymentBank, id: bankId, label }
+    const next = [...banks.filter((entry) => entry.id !== bankId), bank]
+    try { localStorage.setItem(bankStorageKey, JSON.stringify(next)); setBanks(next); setStatus('银行账户已保存到本机浏览器') } catch { setStatus('保存失败，请检查浏览器存储设置') }
+  }
   const updateSerialDoc = (key, value) => setDoc((current) => ({ ...current, [key]: value, no: '' }))
   const updateCustomerCountry = (value) =>
     setDoc((current) => {
       const countryCode = countryCodeFromName(value)
       return { ...current, customerCountry: value, countryCode: countryCode || current.countryCode, no: '' }
     })
-  const updateFees = (key, value) => setFees((current) => ({ ...current, [key]: key === 'exchangeRate' ? fixedExchangeRate : value }))
+  const updateFees = (key, value) => setFees((current) => ({ ...current, [key]: value }))
   const updateItem = (id, key, value) =>
     setItems((current) => current.map((item) => (item.id === id ? { ...item, [key]: value } : item)))
   const generatedCustomerCode = suggestCustomerCode(customer, doc.customerType)
@@ -1648,7 +1729,8 @@ function App() {
 
   const resetForm = () => {
     setCustomer(defaultCustomer)
-    setDoc(defaultDoc)
+    setDoc({ ...defaultDoc, bank: { ...banks[0] } })
+    setBankId(banks[0].id)
     setFees(defaultFees)
     setItems([blankItem()])
     setStatus('准备生成单据')
@@ -1663,6 +1745,7 @@ function App() {
   }
 
   const _exportDocument = async (kind) => {
+    if (!(Number(fees.exchangeRate) > 0)) { setStatus('汇率必须大于零'); return }
     if (!activeDocNo) {
       setStatus('请先生成单号')
       return
@@ -1697,6 +1780,7 @@ function App() {
   }
 
   const exportDocumentPdf = async (kind) => {
+    if (!(Number(fees.exchangeRate) > 0)) { setStatus('汇率必须大于零'); return }
     if (!activeDocNo) {
       setStatus('请先生成单号')
       return
@@ -1739,6 +1823,8 @@ function App() {
         </div>
       </header>
 
+      <FreightCalculator />
+
       <section className="workspace">
         <aside className="panel form-panel">
           <div className="panel-title">
@@ -1776,6 +1862,9 @@ function App() {
             <h2>PI 收款账户</h2>
             <span>Only on PI</span>
           </div>
+          <label className="field"><span>选择收款账户</span><select value={bankId} onChange={(event) => chooseBank(event.target.value)}>{!banks.some((bank) => bank.id === bankId) && <option value={bankId}>新账户（未保存）</option>}{banks.map((bank) => <option value={bank.id} key={bank.id}>{bank.label}</option>)}</select></label>
+          <Input label="账户名称（便于选择）" value={activePaymentBank.label || ''} onChange={(value) => updateBank('label', value)} />
+          <div className="bank-actions"><button className="small-button" type="button" onClick={saveBank}>保存账户</button><button className="small-button" type="button" onClick={() => { setBankId(`bank-${Date.now()}`); setDoc((current) => ({ ...current, bank: { label: '', accountNo: '', bankName: '', swift: '', bankAddress: '' } })) }}>新增账户</button></div>
           <Input
             label="收款账号 / Beneficiary Account No."
             value={activePaymentBank.accountNo}
@@ -1792,6 +1881,7 @@ function App() {
             value={activePaymentBank.bankAddress}
             onChange={(value) => updateBank('bankAddress', value)}
           />
+          <Input label="代理行 / Correspondent Bank" value={activePaymentBank.correspondent || ''} onChange={(value) => updateBank('correspondent', value)} />
           <Input label="Date" type="date" value={doc.date} onChange={(value) => updateSerialDoc('date', value)} />
           <Input
             label="今日第几单"
@@ -1939,9 +2029,8 @@ function App() {
                 label="汇率：1 USD = RMB"
                 type="number"
                 step="0.0001"
-                value={fixedExchangeRate}
+                value={fees.exchangeRate}
                 placeholder="6.5"
-                disabled
                 onChange={(value) => updateFees('exchangeRate', value)}
               />
               <div className="term-note">

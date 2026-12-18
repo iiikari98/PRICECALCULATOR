@@ -60,6 +60,11 @@
   padding: 18px;
 }
 
+.freight-calculator { margin: 18px 18px 0; padding: 16px; }
+.freight-calculator p { font-size: 13px; line-height: 1.6; color: #40504b; }
+.freight-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
+.bank-actions { display: flex; gap: 8px; margin-bottom: 12px; }
+
 .panel {
   background: #fffefb;
   border: 1px solid #d4e5df;
