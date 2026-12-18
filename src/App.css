@@ -60,9 +60,22 @@
   padding: 18px;
 }
 
-.freight-calculator { margin: 18px 18px 0; padding: 16px; }
-.freight-calculator p { font-size: 13px; line-height: 1.6; color: #40504b; }
-.freight-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 12px; }
+.view-switcher { display: flex; gap: 8px; padding: 16px 18px 0; flex-wrap: wrap; }
+.view-switcher button { border: 1px solid #c9ded7; border-radius: 6px; background: #fffefb; color: #40504b; padding: 10px 16px; font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+.view-switcher button.active { background: #007f72; border-color: #007f72; color: white; }
+.workspace[hidden], [hidden] { display: none !important; }
+.freight-layout { display: grid; grid-template-columns: minmax(250px, 300px) minmax(250px, 300px) minmax(420px, 1fr); gap: 16px; padding: 18px; align-items: start; }
+.freight-panel, .freight-result { padding: 16px; min-width: 0; }
+.freight-help { color: #5e6e68; font-size: 12px; line-height: 1.6; margin: 0 0 16px; }
+.freight-result .freight-help:last-child { margin: 14px 0 0; }
+.freight-tables { display: grid; gap: 14px; }
+.freight-table { border: 1px solid #d4e5df; border-radius: 6px; overflow: hidden; }
+.freight-table h3 { margin: 0; padding: 11px 12px; background: #eaf6f1; color: #006c60; font-size: 13px; }
+.freight-table-scroll { overflow-x: auto; }
+.freight-table table { border-collapse: collapse; width: 100%; min-width: 420px; font-size: 12px; }
+.freight-table th, .freight-table td { padding: 11px 12px; border-top: 1px solid #e4eee9; text-align: right; white-space: nowrap; }
+.freight-table th:first-child { text-align: left; }
+.freight-table thead th { color: #60726b; font-weight: 600; background: #fff; }
 .bank-actions { display: flex; gap: 8px; margin-bottom: 12px; }
 
 .panel {
@@ -481,6 +494,8 @@ textarea::placeholder {
 }
 
 @media (max-width: 1180px) {
+  .freight-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .freight-result { grid-column: 1 / -1; }
   .workspace {
     grid-template-columns: 280px 1fr;
   }
@@ -492,6 +507,8 @@ textarea::placeholder {
 }
 
 @media (max-width: 820px) {
+  .freight-layout { grid-template-columns: 1fr; padding: 10px; }
+  .freight-result { grid-column: auto; }
   .topbar {
     height: auto;
     padding: 14px;

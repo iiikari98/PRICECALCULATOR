@@ -1530,34 +1530,47 @@ function FreightCalculator() {
   const negotiatedFree = inputs.insuranceMode === 'free' || (inputs.insuranceMode === 'auto' && negotiatedGoods > 0 && negotiatedGoods <= 100000)
   const negotiatedInsurance = negotiatedFree ? 0 : negotiatedCfr * num(inputs.insuredFactor) * num(inputs.insuranceRate)
   const weight = Number(inputs.weight)
-  const priceDetails = (amount) => weight > 0 ? `${money(amount / weight)} / kg，${money(amount * 1000 / weight)} / 吨` : '填写总重量后显示单价'
+  const rows = [
+    { term: 'FOB', total: fob, negotiated: negotiatedFob },
+    { term: 'CFR', total: cfr, negotiated: negotiatedCfr },
+    { term: 'CIF', total: cfr + insurance, negotiated: negotiatedCfr + negotiatedInsurance },
+  ]
   return (
-    <section className="panel freight-calculator">
-      <div className="panel-title"><h2>独立运价计算</h2><span>FOB / CFR / CIF</span></div>
-      <p>只计算价格，无需生成单据。货值及本地费用以人民币计，国际运费以美元计；预留比例和让价比例只作用于货值。</p>
+    <section className="freight-layout" aria-label="独立运价计算">
+      <div className="panel freight-panel">
+      <div className="panel-title"><h2>基础费用</h2><span>01 / 输入</span></div>
+      <p className="freight-help">填写整票货值、费用和重量，价格会自动计算。</p>
       <div className="freight-inputs">
         <Input label="货值（人民币）" type="number" step="0.01" value={inputs.goods} onChange={(v) => set('goods', v)} />
         <Input label="出口前本地费用（人民币）" type="number" step="0.01" value={inputs.local} onChange={(v) => set('local', v)} />
         <Input label="国际运费（美元）" type="number" step="0.01" value={inputs.freight} onChange={(v) => set('freight', v)} />
         <Input label="货物总重量（公斤）" type="number" step="0.01" value={inputs.weight} onChange={(v) => set('weight', v)} />
         <Input label="汇率：1 USD = RMB" type="number" step="0.0001" value={inputs.rate} onChange={(v) => set('rate', v)} />
+      </div></div>
+      <div className="panel freight-panel">
+        <div className="panel-title"><h2>议价与保险</h2><span>02 / 调整</span></div>
+        <p className="freight-help">加价预留议价空间，再输入让价比例；两者只作用于货值。</p>
+        <div className="freight-inputs">
+        <Input label="加价预留（%）" type="number" step="0.01" value={inputs.markup} onChange={(v) => set('markup', v)} />
+        <Input label="让价比例（%）" type="number" step="0.01" value={inputs.discount} onChange={(v) => set('discount', v)} />
         <label className="field"><span>保险方式</span><select value={inputs.insuranceMode} onChange={(e) => set('insuranceMode', e.target.value)}><option value="auto">货值不超过 10 万美元自动赠送</option><option value="free">货代已确认赠送</option><option value="paid">按费率计算</option></select></label>
         <Input label="保险费率（0.003 = 0.3%）" type="number" step="0.0001" value={inputs.insuranceRate} onChange={(v) => set('insuranceRate', v)} />
         <Input label="投保加成倍数（1.1 = 110%）" type="number" step="0.01" value={inputs.insuredFactor} onChange={(v) => set('insuredFactor', v)} />
-        <Input label="货值加价预留议价空间（%）" type="number" step="0.01" value={inputs.markup} onChange={(v) => set('markup', v)} />
-        <Input label="货值让价比例（%）" type="number" step="0.01" value={inputs.discount} onChange={(v) => set('discount', v)} />
+      </div></div>
+      <div className="panel freight-result">
+        <div className="panel-title"><h2>报价对比</h2><span>03 / 结果</span></div>
+        <p className="freight-help">对比整票总价及每公斤、每吨价格。金额均为美元。</p>
+        {!valid ? <p>请填写大于零的汇率。</p> : !validMarkup ? <p>预留比例请填写不小于零的数字。</p> : !validDiscount ? <p>让价比例请填写 0 至 100。</p> : <>
+          <div className="freight-tables">{[{ label: '对外报价', key: 'total' }, { label: '议价后', key: 'negotiated' }].map(({ label, key }) => <div className="freight-table" key={key}><h3>{label}</h3><div className="freight-table-scroll"><table><thead><tr><th>贸易术语</th><th>整票总价</th><th>每公斤</th><th>每吨</th></tr></thead><tbody>{rows.map((row) => <tr key={row.term}><th>{row.term}</th><td>{money(row[key])}</td><td>{weight > 0 ? money(row[key] / weight) : '—'}</td><td>{weight > 0 ? money(row[key] * 1000 / weight) : '—'}</td></tr>)}</tbody></table></div></div>)}</div>
+          <p className="freight-help">{weight > 0 ? `总重量 ${weight} 公斤` : '填写总重量后显示每公斤与每吨单价'} · 议价减少 {money(goods - negotiatedGoods)} · 保险费 {money(insurance)}{free ? '（赠送）' : ''}，议价后 {money(negotiatedInsurance)}{negotiatedFree ? '（赠送）' : ''}</p>
+        </>}
       </div>
-      {!valid ? <p>请填写大于零的汇率。</p> : !validMarkup ? <p>预留比例请填写不小于零的数字。</p> : <p><strong>对外报价 FOB：{money(fob)}　 CFR：{money(cfr)}　 CIF：{money(cfr + insurance)}</strong><br />报价货值：{money(goods)}；保险费：{money(insurance)}{free ? '（按赠险计算）' : ''}</p>}
-      {valid && validMarkup && (validDiscount ? <p><strong>议价后 FOB：{money(negotiatedFob)}　 CFR：{money(negotiatedCfr)}　 CIF：{money(negotiatedCfr + negotiatedInsurance)}</strong><br />让价仅作用于货值：减少 {money(goods - negotiatedGoods)}；议价后保险费 {money(negotiatedInsurance)}{negotiatedFree ? '（按赠险计算）' : ''}。</p> : <p>让价比例请填写 0 至 100。</p>)}
-      {valid && validMarkup && <div className="freight-unit-prices" aria-label="每公斤和每吨报价">
-        <p><strong>对外单价</strong><br />FOB：{priceDetails(fob)}<br />CFR：{priceDetails(cfr)}<br />CIF：{priceDetails(cfr + insurance)}</p>
-        {validDiscount && <p><strong>议价后单价</strong><br />FOB：{priceDetails(negotiatedFob)}<br />CFR：{priceDetails(negotiatedCfr)}<br />CIF：{priceDetails(negotiatedCfr + negotiatedInsurance)}</p>}
-      </div>}
     </section>
   )
 }
 
 function App() {
+  const [activeView, setActiveView] = useState('documents')
   const [customer, setCustomer] = useState(defaultCustomer)
   const [doc, setDoc] = useState(() => ({ ...defaultDoc, bank: { ...loadBanks()[0] } }))
   const [fees, setFees] = useState(defaultFees)
@@ -1810,7 +1823,7 @@ function App() {
             <p>Guangdong Jindaquan PI / CI / Quotation</p>
           </div>
         </div>
-        <div className="topbar-actions">
+        <div className="topbar-actions" hidden={activeView !== 'documents'}>
           <input ref={piFileInputRef} type="file" accept="application/pdf" hidden onChange={importPiPdf} />
           <button className="ghost-button" type="button" onClick={() => piFileInputRef.current?.click()}>
             <FileUp size={16} aria-hidden="true" />
@@ -1823,9 +1836,13 @@ function App() {
         </div>
       </header>
 
-      <FreightCalculator />
+      <nav className="view-switcher" aria-label="功能切换">
+        <button type="button" className={activeView === 'documents' ? 'active' : ''} aria-pressed={activeView === 'documents'} onClick={() => setActiveView('documents')}>报价及单据</button>
+        <button type="button" className={activeView === 'freight' ? 'active' : ''} aria-pressed={activeView === 'freight'} onClick={() => setActiveView('freight')}>独立运价与议价</button>
+      </nav>
+      <div hidden={activeView !== 'freight'}><FreightCalculator /></div>
 
-      <section className="workspace">
+      <section className="workspace" hidden={activeView !== 'documents'}>
         <aside className="panel form-panel">
           <div className="panel-title">
             <h2>客户信息</h2>
